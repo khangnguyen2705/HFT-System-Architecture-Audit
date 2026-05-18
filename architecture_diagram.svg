@@ -1,0 +1,539 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 1380" font-family="-apple-system, 'Helvetica Neue', Arial, sans-serif">
+  <!-- ============================================================
+       Technical Architecture Diagram  —  v2  (Jane Street upgrades)
+       US Equities Microstructure Trading System
+       Author: Khang  ·  Week 8 — System Audit
+       v2 ADDS:
+         (1) Deterministic Replay Harness  + Parity CI gate
+         (2) Factor / Stress / Liquidity Risk inside the Risk Engine
+         (3) Adversarial Microstructure (Toxicity) Sidecar
+       ============================================================ -->
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#1a237e"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#b71c1c"/>
+    </marker>
+    <marker id="arrow-dash" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#33691e"/>
+    </marker>
+    <marker id="arrow-gray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#555"/>
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#4a148c"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#00695c"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="2" stdDeviation="2" flood-opacity="0.18"/>
+    </filter>
+    <pattern id="newdiag" patternUnits="userSpaceOnUse" width="8" height="8" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="8" stroke="#ffd54f" stroke-width="3" opacity="0.35"/>
+    </pattern>
+  </defs>
+
+  <!-- ============================================================
+       BACKGROUND + TITLE
+       ============================================================ -->
+  <rect width="1800" height="1380" fill="#fafafa"/>
+
+  <text x="900" y="38" text-anchor="middle" font-size="22" font-weight="700" fill="#0d1b2a">
+    Technical Architecture v2 — US Equities Microstructure Trading System
+  </text>
+  <text x="900" y="62" text-anchor="middle" font-size="13" fill="#455a64">
+    v1 core + 3 Jane Street upgrades:  ① Deterministic Replay/Parity   ② Portfolio Factor-Risk   ③ Adversarial Toxicity Sidecar
+  </text>
+
+  <!-- v2 badge -->
+  <rect x="40" y="22" width="62" height="26" rx="13" fill="#ffd54f" stroke="#bf360c" stroke-width="1.5"/>
+  <text x="71" y="40" text-anchor="middle" font-size="13" font-weight="800" fill="#bf360c">v2</text>
+
+  <!-- ============================================================
+       SWIM-LANE BACKGROUNDS
+       ============================================================ -->
+  <!-- Control plane lane (top) -->
+  <rect x="40" y="80" width="1720" height="120" rx="8" fill="#e8eaf6" stroke="#1a237e" stroke-width="1" stroke-dasharray="6 4" opacity="0.55"/>
+  <text x="60" y="102" font-size="12" font-weight="700" fill="#1a237e" letter-spacing="1">
+    ⚙  CONTROL PLANE   ·   out-of-band   ·   ms-scale
+  </text>
+
+  <!-- Hot path lane -->
+  <rect x="40" y="220" width="1720" height="600" rx="8" fill="#fff8e1" stroke="#e65100" stroke-width="1" opacity="0.35"/>
+  <text x="60" y="242" font-size="12" font-weight="700" fill="#bf360c" letter-spacing="1">
+    ⚡  HOT PATH / DATA PLANE   ·   single-writer, lock-free, pinned cores   ·   µs-scale
+  </text>
+
+  <!-- Observability lane -->
+  <rect x="40" y="840" width="1720" height="160" rx="8" fill="#f1f8e9" stroke="#33691e" stroke-width="1" stroke-dasharray="6 4" opacity="0.55"/>
+  <text x="60" y="862" font-size="12" font-weight="700" fill="#33691e" letter-spacing="1">
+    📊  JOURNAL + OBSERVABILITY   ·   async, ns-stamped   ·   replay source-of-truth
+  </text>
+
+  <!-- NEW v2 lane: Replay / CI / Shadow plane -->
+  <rect x="40" y="1020" width="1720" height="180" rx="8" fill="#f3e5f5" stroke="#4a148c" stroke-width="1.5" stroke-dasharray="6 4" opacity="0.55"/>
+  <text x="60" y="1042" font-size="12" font-weight="700" fill="#4a148c" letter-spacing="1">
+    ♻  REPLAY / PARITY / SHADOW PLANE   ·   v2 UPGRADE ①   ·   offline + parallel-live
+  </text>
+  <rect x="290" y="1030" width="56" height="18" rx="3" fill="#ffd54f" stroke="#4a148c"/>
+  <text x="318" y="1043" text-anchor="middle" font-size="11" font-weight="800" fill="#4a148c">NEW v2</text>
+
+  <!-- ============================================================
+       CONTROL PLANE BOXES
+       ============================================================ -->
+  <g filter="url(#shadow)">
+    <rect x="120" y="118" width="220" height="60" rx="6" fill="#fff" stroke="#1a237e" stroke-width="1.5"/>
+    <text x="230" y="143" text-anchor="middle" font-size="13" font-weight="700" fill="#1a237e">Ops UI</text>
+    <text x="230" y="161" text-anchor="middle" font-size="10" fill="#37474f">Strategy on/off · Param push</text>
+
+    <rect x="780" y="118" width="220" height="60" rx="6" fill="#fff" stroke="#1a237e" stroke-width="1.5"/>
+    <text x="890" y="143" text-anchor="middle" font-size="13" font-weight="700" fill="#1a237e">Config Service</text>
+    <text x="890" y="161" text-anchor="middle" font-size="10" fill="#37474f">ZooKeeper / etcd · signed audit log</text>
+
+    <rect x="1420" y="118" width="280" height="60" rx="6" fill="#ffebee" stroke="#b71c1c" stroke-width="2.5"/>
+    <text x="1560" y="143" text-anchor="middle" font-size="13" font-weight="700" fill="#b71c1c">🛑 KILL-SWITCH</text>
+    <text x="1560" y="161" text-anchor="middle" font-size="10" fill="#b71c1c">Hardware + SW · fail-CLOSED</text>
+  </g>
+
+  <line x1="340" y1="148" x2="780" y2="148" stroke="#1a237e" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <line x1="1000" y1="148" x2="1420" y2="148" stroke="#1a237e" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+  <!-- ============================================================
+       HOT PATH — 5 MAIN STAGE BOXES (taller now to fit upgrade content)
+       Geometry: 5 boxes, width 290, x = 60, 380, 700, 1020, 1340, height = 540 (y=260-800)
+       ============================================================ -->
+
+  <!-- Stage 1: DATA FEED -->
+  <g filter="url(#shadow)">
+    <rect x="60" y="260" width="290" height="540" rx="10" fill="#fff3e0" stroke="#e65100" stroke-width="2"/>
+    <text x="205" y="288" text-anchor="middle" font-size="15" font-weight="700" fill="#bf360c">📡  DATA FEED</text>
+    <text x="205" y="306" text-anchor="middle" font-size="10" fill="#5d4037">tick-in · multicast UDP</text>
+    <line x1="80" y1="316" x2="330" y2="316" stroke="#e65100" stroke-width="0.6" opacity="0.5"/>
+
+    <rect x="80" y="328" width="250" height="46" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="205" y="346" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">Exchange feeds</text>
+    <text x="205" y="362" text-anchor="middle" font-size="9.5" fill="#5d4037">NASDAQ ITCH · NYSE Pillar · CBOE PITCH · SIP</text>
+
+    <rect x="80" y="382" width="250" height="46" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="205" y="400" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">NIC kernel-bypass</text>
+    <text x="205" y="416" text-anchor="middle" font-size="9.5" fill="#5d4037">Solarflare X2 + Onload · HW timestamp</text>
+
+    <rect x="80" y="436" width="250" height="46" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="205" y="454" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">Sequencer / Gap Detector</text>
+    <text x="205" y="470" text-anchor="middle" font-size="9.5" fill="#5d4037">A/B line arbitration · retransmit req</text>
+
+    <rect x="80" y="490" width="250" height="46" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="205" y="508" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">Normalized Book Builder</text>
+    <text x="205" y="524" text-anchor="middle" font-size="9.5" fill="#5d4037">L2/L3 · lock-free ring buffer</text>
+
+    <!-- v2: Tap to Toxicity Sidecar -->
+    <rect x="80" y="552" width="250" height="36" rx="4" fill="url(#newdiag)" stroke="#4a148c" stroke-width="1.4" stroke-dasharray="3 2"/>
+    <rect x="80" y="552" width="250" height="36" rx="4" fill="#fff" fill-opacity="0.75" stroke="none"/>
+    <text x="205" y="568" text-anchor="middle" font-size="10.5" font-weight="700" fill="#4a148c">→ tap to Toxicity Sidecar</text>
+    <text x="205" y="582" text-anchor="middle" font-size="9" fill="#37474f">L2 deltas + trade prints (v2 ③)</text>
+
+    <!-- Failure modes mini-card -->
+    <rect x="80" y="600" width="250" height="188" rx="4" fill="#ffebee" stroke="#ef9a9a"/>
+    <text x="90" y="616" font-size="10" font-weight="700" fill="#b71c1c">FAILURE MODES</text>
+    <text x="90" y="632" font-size="9" fill="#37474f">• Seq gap → A/B arb → retransmit</text>
+    <text x="90" y="646" font-size="9" fill="#37474f">• Full feed down → fallback to SIP</text>
+    <text x="90" y="660" font-size="9" fill="#37474f">• Slow consumer → drop tick, never journal</text>
+    <text x="90" y="674" font-size="9" fill="#37474f">• PTP drift &gt;1µs → disable strategies</text>
+    <text x="90" y="688" font-size="9" fill="#37474f">• Bad checksum → discard + counter</text>
+    <text x="90" y="708" font-size="9" font-style="italic" fill="#b71c1c">Recovery: freeze symbol if unrecoverable</text>
+    <line x1="90" y1="720" x2="320" y2="720" stroke="#ef9a9a" stroke-width="0.6"/>
+    <text x="90" y="736" font-size="9" font-weight="700" fill="#4a148c">v2 RECOVERY:</text>
+    <text x="90" y="750" font-size="9" fill="#37474f">• Replay from journal — bit-exact</text>
+    <text x="90" y="764" font-size="9" fill="#37474f">  reproduction in seconds, not days</text>
+    <text x="90" y="780" font-size="9" font-style="italic" fill="#1b5e20">"if you can't replay it, you can't trade it"</text>
+  </g>
+
+  <!-- Stage 2: SIGNAL ENGINE -->
+  <g filter="url(#shadow)">
+    <rect x="380" y="260" width="290" height="540" rx="10" fill="#fff3e0" stroke="#e65100" stroke-width="2"/>
+    <text x="525" y="288" text-anchor="middle" font-size="15" font-weight="700" fill="#bf360c">🧠  SIGNAL ENGINE</text>
+    <text x="525" y="306" text-anchor="middle" font-size="10" fill="#5d4037">microstructure alpha · SIMD</text>
+    <line x1="400" y1="316" x2="650" y2="316" stroke="#e65100" stroke-width="0.6" opacity="0.5"/>
+
+    <rect x="400" y="328" width="250" height="60" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="525" y="346" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">Feature Cache</text>
+    <text x="525" y="362" text-anchor="middle" font-size="9.5" fill="#5d4037">OFI · QI · micro-price · VPIN</text>
+    <text x="525" y="376" text-anchor="middle" font-size="9.5" fill="#5d4037">queue-age · spread · AVX-512</text>
+
+    <rect x="400" y="396" width="250" height="60" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="525" y="414" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">Alpha Library</text>
+    <text x="525" y="430" text-anchor="middle" font-size="9.5" fill="#5d4037">linear weights + GBDT leaf cache</text>
+    <text x="525" y="444" text-anchor="middle" font-size="9.5" fill="#5d4037">per-symbol model artifact (hash-pinned)</text>
+
+    <rect x="400" y="464" width="250" height="60" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="525" y="482" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">Signal Combiner</text>
+    <text x="525" y="498" text-anchor="middle" font-size="9.5" fill="#5d4037">→ target Δposition</text>
+    <text x="525" y="512" text-anchor="middle" font-size="9.5" fill="#5d4037">→ urgency score (0..1)</text>
+
+    <!-- v2: Toxicity Sidecar (NEW) -->
+    <rect x="400" y="532" width="250" height="78" rx="4" fill="#f3e5f5" stroke="#4a148c" stroke-width="2"/>
+    <rect x="404" y="536" width="48" height="14" rx="2" fill="#ffd54f" stroke="#4a148c" stroke-width="0.8"/>
+    <text x="428" y="546" text-anchor="middle" font-size="9" font-weight="800" fill="#4a148c">v2 ③</text>
+    <text x="525" y="546" text-anchor="middle" font-size="11" font-weight="700" fill="#4a148c">Toxicity Sidecar</text>
+    <text x="525" y="562" text-anchor="middle" font-size="9.5" fill="#37474f">VPIN + Hawkes burst + OFI-decay</text>
+    <text x="525" y="576" text-anchor="middle" font-size="9.5" fill="#37474f">→ regime ∈ {clean, toxic, halt}</text>
+    <text x="525" y="592" text-anchor="middle" font-size="9.5" fill="#37474f">writes 1 byte to shared memory</text>
+    <text x="525" y="606" text-anchor="middle" font-size="9" font-style="italic" fill="#4a148c">runs on isolated sidecar core</text>
+
+    <rect x="400" y="624" width="250" height="164" rx="4" fill="#ffebee" stroke="#ef9a9a"/>
+    <text x="410" y="640" font-size="10" font-weight="700" fill="#b71c1c">FAILURE MODES</text>
+    <text x="410" y="656" font-size="9" fill="#37474f">• Stale features → output flat, cancel</text>
+    <text x="410" y="670" font-size="9" fill="#37474f">• NaN/Inf in pipeline → drop tick</text>
+    <text x="410" y="684" font-size="9" fill="#37474f">• Outlier (|z|&gt;6) → clamp + alert</text>
+    <text x="410" y="698" font-size="9" fill="#37474f">• Model hash mismatch → refuse start</text>
+    <text x="410" y="712" font-size="9" fill="#37474f">• Process crash → journal replay</text>
+    <line x1="410" y1="722" x2="640" y2="722" stroke="#ef9a9a" stroke-width="0.6"/>
+    <text x="410" y="736" font-size="9" font-weight="700" fill="#4a148c">v2 ③ TOXICITY FAILURES:</text>
+    <text x="410" y="750" font-size="9" fill="#37474f">• Sidecar dead → assume "toxic" (fail-safe)</text>
+    <text x="410" y="764" font-size="9" fill="#37474f">• Threshold drift → counterfactual A/B logs</text>
+    <text x="410" y="778" font-size="9" fill="#37474f">• False-pos &gt; X% → auto-relax + page</text>
+  </g>
+
+  <!-- Stage 3: RISK ENGINE (heavily upgraded for v2) -->
+  <g filter="url(#shadow)">
+    <rect x="700" y="260" width="290" height="540" rx="10" fill="#ffebee" stroke="#b71c1c" stroke-width="3"/>
+    <text x="845" y="288" text-anchor="middle" font-size="15" font-weight="700" fill="#b71c1c">🛡  RISK ENGINE</text>
+    <text x="845" y="306" text-anchor="middle" font-size="10" font-weight="700" fill="#b71c1c">in-line · fail-CLOSED · 15c3-5</text>
+    <line x1="720" y1="316" x2="970" y2="316" stroke="#b71c1c" stroke-width="0.6" opacity="0.5"/>
+
+    <!-- v1: Pre-trade -->
+    <rect x="720" y="328" width="250" height="78" rx="4" fill="#fff" stroke="#ef9a9a"/>
+    <text x="845" y="344" text-anchor="middle" font-size="10.5" font-weight="700" fill="#b71c1c">Pre-Trade (SEC 15c3-5)</text>
+    <text x="730" y="360" font-size="9" fill="#37474f">• Fat-finger (px/qty bands)</text>
+    <text x="730" y="372" font-size="9" fill="#37474f">• Max order notional · max position</text>
+    <text x="730" y="384" font-size="9" fill="#37474f">• Restricted / locate list</text>
+    <text x="730" y="396" font-size="9" fill="#37474f">• Self-trade prevention (STP groups)</text>
+
+    <!-- v2: Factor VaR -->
+    <rect x="720" y="412" width="250" height="60" rx="4" fill="#f3e5f5" stroke="#4a148c" stroke-width="2"/>
+    <rect x="724" y="416" width="48" height="14" rx="2" fill="#ffd54f" stroke="#4a148c" stroke-width="0.8"/>
+    <text x="748" y="426" text-anchor="middle" font-size="9" font-weight="800" fill="#4a148c">v2 ②</text>
+    <text x="845" y="426" text-anchor="middle" font-size="10.5" font-weight="700" fill="#4a148c">Factor VaR (Δ marginal)</text>
+    <text x="730" y="442" font-size="9" fill="#37474f">• 20×20 covariance, EWMA, L1-cached</text>
+    <text x="730" y="454" font-size="9" fill="#37474f">• sector·momentum·size·beta·short-vol</text>
+    <text x="730" y="466" font-size="9" fill="#37474f">• reject if ΔVaR breaches portfolio cap</text>
+
+    <!-- v2: Stress overlay -->
+    <rect x="720" y="478" width="250" height="56" rx="4" fill="#f3e5f5" stroke="#4a148c" stroke-width="2"/>
+    <rect x="724" y="482" width="48" height="14" rx="2" fill="#ffd54f" stroke="#4a148c" stroke-width="0.8"/>
+    <text x="748" y="492" text-anchor="middle" font-size="9" font-weight="800" fill="#4a148c">v2 ②</text>
+    <text x="845" y="492" text-anchor="middle" font-size="10.5" font-weight="700" fill="#4a148c">Stress Overlay</text>
+    <text x="730" y="508" font-size="9" fill="#37474f">• 2008-09-15 · 2010-05-06 · 2020-03-16</text>
+    <text x="730" y="520" font-size="9" fill="#37474f">• 2024-08-05 yen unwind · Aug-24 vol spike</text>
+    <text x="730" y="530" font-size="9" fill="#37474f">  worst-case PnL lookup table per symbol</text>
+
+    <!-- v2: Liquidity-adjusted sizing -->
+    <rect x="720" y="540" width="250" height="42" rx="4" fill="#f3e5f5" stroke="#4a148c" stroke-width="2"/>
+    <rect x="724" y="544" width="48" height="14" rx="2" fill="#ffd54f" stroke="#4a148c" stroke-width="0.8"/>
+    <text x="748" y="554" text-anchor="middle" font-size="9" font-weight="800" fill="#4a148c">v2 ②</text>
+    <text x="845" y="554" text-anchor="middle" font-size="10.5" font-weight="700" fill="#4a148c">Liquidity-Adj Sizing</text>
+    <text x="845" y="572" text-anchor="middle" font-size="9" fill="#37474f">limit ∝ ADV × quoted depth; unwind ≤ N min @ Y% POV</text>
+
+    <!-- v1: In-flight + Hard timeout -->
+    <rect x="720" y="588" width="250" height="40" rx="4" fill="#fff" stroke="#ef9a9a"/>
+    <text x="845" y="604" text-anchor="middle" font-size="10.5" font-weight="700" fill="#b71c1c">In-Flight Limits</text>
+    <text x="845" y="619" text-anchor="middle" font-size="9" fill="#37474f">gross/net · drawdown · msg-rate · OTR</text>
+
+    <rect x="720" y="634" width="250" height="22" rx="4" fill="#b71c1c"/>
+    <text x="845" y="650" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">⛔ Hard timeout ~100 µs → REJECT</text>
+
+    <rect x="720" y="662" width="250" height="126" rx="4" fill="#fff3e0" stroke="#ef9a9a"/>
+    <text x="730" y="678" font-size="10" font-weight="700" fill="#b71c1c">FAILURE MODES</text>
+    <text x="730" y="694" font-size="9" fill="#37474f">• Risk down → gateway REJECT all</text>
+    <text x="730" y="708" font-size="9" fill="#37474f">• Stale covariance (&gt;24h) → flag, fall back to scalar</text>
+    <text x="730" y="722" font-size="9" fill="#37474f">• Position desync vs drop-copy → halt</text>
+    <text x="730" y="736" font-size="9" fill="#37474f">• Stress lookup miss → conservative reject</text>
+    <text x="730" y="750" font-size="9" fill="#37474f">• Drawdown hit → auto-flatten mode</text>
+    <text x="730" y="764" font-size="9" fill="#37474f">• Kill-switch → flatten within 1 RTT</text>
+    <text x="730" y="782" font-size="9" font-style="italic" fill="#b71c1c">Knight 2012 → never fail-open here</text>
+  </g>
+
+  <!-- Stage 4: EXECUTION ENGINE -->
+  <g filter="url(#shadow)">
+    <rect x="1020" y="260" width="290" height="540" rx="10" fill="#fff3e0" stroke="#e65100" stroke-width="2"/>
+    <text x="1165" y="288" text-anchor="middle" font-size="15" font-weight="700" fill="#bf360c">⚡  EXECUTION ENGINE</text>
+    <text x="1165" y="306" text-anchor="middle" font-size="10" fill="#5d4037">order routing &amp; encoding</text>
+    <line x1="1040" y1="316" x2="1290" y2="316" stroke="#e65100" stroke-width="0.6" opacity="0.5"/>
+
+    <rect x="1040" y="328" width="250" height="46" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="1165" y="346" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">Child Order Scheduler</text>
+    <text x="1165" y="362" text-anchor="middle" font-size="9.5" fill="#5d4037">TWAP · VWAP · POV · IS</text>
+
+    <!-- v2: Toxicity-aware SOR -->
+    <rect x="1040" y="382" width="250" height="60" rx="4" fill="#f3e5f5" stroke="#4a148c" stroke-width="2"/>
+    <rect x="1044" y="386" width="48" height="14" rx="2" fill="#ffd54f" stroke="#4a148c" stroke-width="0.8"/>
+    <text x="1068" y="396" text-anchor="middle" font-size="9" font-weight="800" fill="#4a148c">v2 ③</text>
+    <text x="1165" y="396" text-anchor="middle" font-size="11" font-weight="700" fill="#4a148c">Toxicity-Aware SOR</text>
+    <text x="1165" y="412" text-anchor="middle" font-size="9.5" fill="#37474f">reads regime byte → if toxic:</text>
+    <text x="1165" y="426" text-anchor="middle" font-size="9.5" fill="#37474f">widen spread · shrink size · prefer IEX</text>
+    <text x="1165" y="438" text-anchor="middle" font-size="9" fill="#37474f">D-Limit / Disc-Peg routing on toxic flow</text>
+
+    <rect x="1040" y="450" width="250" height="46" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="1165" y="468" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">Order Encoder</text>
+    <text x="1165" y="484" text-anchor="middle" font-size="9.5" fill="#5d4037">OUCH 4.2 · BOE · FIX 4.4 fallback</text>
+
+    <rect x="1040" y="504" width="250" height="46" rx="4" fill="#fff" stroke="#ffab91"/>
+    <text x="1165" y="522" text-anchor="middle" font-size="11" font-weight="600" fill="#bf360c">Ack Reconciler</text>
+    <text x="1165" y="538" text-anchor="middle" font-size="9.5" fill="#5d4037">cl_ord_id ↔ exch_ord_id · monotonic</text>
+
+    <!-- v2: Counterfactual logger -->
+    <rect x="1040" y="558" width="250" height="46" rx="4" fill="#f3e5f5" stroke="#4a148c" stroke-width="2"/>
+    <rect x="1044" y="562" width="48" height="14" rx="2" fill="#ffd54f" stroke="#4a148c" stroke-width="0.8"/>
+    <text x="1068" y="572" text-anchor="middle" font-size="9" font-weight="800" fill="#4a148c">v2 ③</text>
+    <text x="1165" y="572" text-anchor="middle" font-size="11" font-weight="700" fill="#4a148c">Counterfactual Logger</text>
+    <text x="1165" y="588" text-anchor="middle" font-size="9.5" fill="#37474f">"would-have-quoted" → hypothetical fill</text>
+    <text x="1165" y="600" text-anchor="middle" font-size="9" fill="#37474f">measures toxicity-filter edge in bps</text>
+
+    <rect x="1040" y="618" width="250" height="170" rx="4" fill="#ffebee" stroke="#ef9a9a"/>
+    <text x="1050" y="634" font-size="10" font-weight="700" fill="#b71c1c">FAILURE MODES</text>
+    <text x="1050" y="650" font-size="9" fill="#37474f">• Lost FIX session → resend by SeqNum</text>
+    <text x="1050" y="664" font-size="9" fill="#37474f">• Ack timeout → mark AMBIGUOUS, never resend</text>
+    <text x="1050" y="678" font-size="9" fill="#37474f">• Dup cl_ord_id → encoder refuses (P0)</text>
+    <text x="1050" y="692" font-size="9" fill="#37474f">• Venue reject → strategy decides re-quote</text>
+    <text x="1050" y="706" font-size="9" fill="#37474f">• Venue latency spike → SOR re-weights</text>
+    <line x1="1050" y1="716" x2="1280" y2="716" stroke="#ef9a9a" stroke-width="0.6"/>
+    <text x="1050" y="730" font-size="9" font-weight="700" fill="#4a148c">v2 ③ EXEC FAILURES:</text>
+    <text x="1050" y="744" font-size="9" fill="#37474f">• Stale regime byte (&gt;50ms) → assume toxic</text>
+    <text x="1050" y="758" font-size="9" fill="#37474f">• Counterfact log gap → flag in CI</text>
+    <text x="1050" y="772" font-size="9" font-style="italic" fill="#1b5e20">edge measured in basis points, daily</text>
+  </g>
+
+  <!-- Stage 5: VENUE / BROKERAGE -->
+  <g filter="url(#shadow)">
+    <rect x="1340" y="260" width="360" height="540" rx="10" fill="#e0f2f1" stroke="#004d40" stroke-width="2"/>
+    <text x="1520" y="288" text-anchor="middle" font-size="15" font-weight="700" fill="#004d40">🏦  BROKERAGE / VENUE API</text>
+    <text x="1520" y="306" text-anchor="middle" font-size="10" fill="#37474f">colo cross-connects</text>
+    <line x1="1360" y1="316" x2="1680" y2="316" stroke="#004d40" stroke-width="0.6" opacity="0.5"/>
+
+    <rect x="1360" y="328" width="320" height="40" rx="4" fill="#fff" stroke="#80cbc4"/>
+    <text x="1520" y="345" text-anchor="middle" font-size="11" font-weight="600" fill="#004d40">NASDAQ Gateway</text>
+    <text x="1520" y="359" text-anchor="middle" font-size="9.5" fill="#37474f">OUCH 4.2 · NY4 colo</text>
+
+    <rect x="1360" y="374" width="320" height="40" rx="4" fill="#fff" stroke="#80cbc4"/>
+    <text x="1520" y="391" text-anchor="middle" font-size="11" font-weight="600" fill="#004d40">NYSE Gateway</text>
+    <text x="1520" y="405" text-anchor="middle" font-size="9.5" fill="#37474f">UGW · Mahwah colo</text>
+
+    <rect x="1360" y="420" width="320" height="40" rx="4" fill="#fff" stroke="#80cbc4"/>
+    <text x="1520" y="437" text-anchor="middle" font-size="11" font-weight="600" fill="#004d40">CBOE / EDGX / MEMX</text>
+    <text x="1520" y="451" text-anchor="middle" font-size="9.5" fill="#37474f">BOE · Secaucus colo</text>
+
+    <rect x="1360" y="466" width="320" height="40" rx="4" fill="#fff" stroke="#80cbc4"/>
+    <text x="1520" y="483" text-anchor="middle" font-size="11" font-weight="600" fill="#004d40">IEX (preferred on toxic)</text>
+    <text x="1520" y="497" text-anchor="middle" font-size="9.5" fill="#37474f">FIX · 350 µs speed bump · D-Limit</text>
+
+    <rect x="1360" y="512" width="320" height="40" rx="4" fill="#e8f5e9" stroke="#66bb6a"/>
+    <text x="1520" y="529" text-anchor="middle" font-size="11" font-weight="700" fill="#1b5e20">Drop-Copy Feed</text>
+    <text x="1520" y="543" text-anchor="middle" font-size="9.5" fill="#37474f">independent TCP session · 2nd eye</text>
+
+    <rect x="1360" y="558" width="320" height="46" rx="4" fill="#f3e5f5" stroke="#4a148c" stroke-width="2"/>
+    <rect x="1364" y="562" width="48" height="14" rx="2" fill="#ffd54f" stroke="#4a148c" stroke-width="0.8"/>
+    <text x="1388" y="572" text-anchor="middle" font-size="9" font-weight="800" fill="#4a148c">v2 ①</text>
+    <text x="1520" y="572" text-anchor="middle" font-size="11" font-weight="700" fill="#4a148c">Drop-Copy → Replay Plane</text>
+    <text x="1520" y="588" text-anchor="middle" font-size="9.5" fill="#37474f">independent re-construction of position</text>
+    <text x="1520" y="600" text-anchor="middle" font-size="9" fill="#37474f">cross-checked vs replay output daily</text>
+
+    <rect x="1360" y="616" width="320" height="172" rx="4" fill="#ffebee" stroke="#ef9a9a"/>
+    <text x="1370" y="632" font-size="10" font-weight="700" fill="#b71c1c">FAILURE MODES</text>
+    <text x="1370" y="648" font-size="9" fill="#37474f">• Venue outage → SOR routes away</text>
+    <text x="1370" y="662" font-size="9" fill="#37474f">• Market-wide halt (LULD L3) → disable</text>
+    <text x="1370" y="676" font-size="9" fill="#37474f">• Drop-copy stale → query-on-demand</text>
+    <text x="1370" y="690" font-size="9" fill="#37474f">• X-connect partition → redundant link</text>
+    <text x="1370" y="704" font-size="9" fill="#37474f">• Clock skew → recalibrate / disable</text>
+    <text x="1370" y="724" font-size="9" font-style="italic" fill="#b71c1c">Recovery: hot-standby gateway · DR site</text>
+    <text x="1370" y="746" font-size="9" font-weight="700" fill="#4a148c">v2 ① RECOVERY:</text>
+    <text x="1370" y="760" font-size="9" fill="#37474f">• Drop-copy + replay = independent</text>
+    <text x="1370" y="774" font-size="9" fill="#37474f">  reconstruction; any drift = P0</text>
+  </g>
+
+  <!-- ============================================================
+       INTER-STAGE FLOW ARROWS  (with latency labels) — v2 budget
+       ============================================================ -->
+  <!-- Data Feed -> Signal -->
+  <line x1="350" y1="480" x2="380" y2="480" stroke="#1a237e" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <rect x="333" y="456" width="56" height="18" rx="3" fill="#fff" stroke="#1a237e"/>
+  <text x="361" y="469" text-anchor="middle" font-size="10" font-weight="700" fill="#1a237e">~1 µs</text>
+
+  <!-- Signal -> Risk -->
+  <line x1="670" y1="480" x2="700" y2="480" stroke="#1a237e" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <rect x="655" y="456" width="56" height="18" rx="3" fill="#fff" stroke="#1a237e"/>
+  <text x="683" y="469" text-anchor="middle" font-size="10" font-weight="700" fill="#1a237e">~1 µs</text>
+
+  <!-- Risk -> Execution (now wider; v2 risk costs more) -->
+  <line x1="990" y1="480" x2="1020" y2="480" stroke="#1a237e" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <rect x="975" y="456" width="58" height="18" rx="3" fill="#fff" stroke="#1a237e"/>
+  <text x="1004" y="469" text-anchor="middle" font-size="10" font-weight="700" fill="#1a237e">~1 µs</text>
+
+  <!-- Execution -> Venue -->
+  <line x1="1310" y1="480" x2="1340" y2="480" stroke="#1a237e" stroke-width="2.4" marker-end="url(#arrow)"/>
+  <rect x="1295" y="456" width="56" height="18" rx="3" fill="#fff" stroke="#1a237e"/>
+  <text x="1323" y="469" text-anchor="middle" font-size="10" font-weight="700" fill="#1a237e">&lt;1 µs</text>
+
+  <!-- Toxicity regime byte — sidecar to Execution -->
+  <path d="M 525 610 C 700 880, 900 880, 1090 442" stroke="#4a148c" stroke-width="1.6" fill="none" stroke-dasharray="5 3" marker-end="url(#arrow-purple)"/>
+  <text x="800" y="830" text-anchor="middle" font-size="10" font-weight="700" fill="#4a148c">v2 ③ regime byte (shm, 1 byte)</text>
+
+  <!-- Return: fills -->
+  <path d="M 1340 640 Q 1320 670 1290 640" stroke="#555" stroke-width="1.4" fill="none" stroke-dasharray="5 3" marker-end="url(#arrow-gray)"/>
+  <text x="1320" y="680" text-anchor="middle" font-size="9" fill="#555">fills</text>
+
+  <!-- Ack -> Risk -->
+  <path d="M 1040 530 C 1010 545, 990 545, 980 530" stroke="#555" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#arrow-gray)"/>
+  <text x="1010" y="558" text-anchor="middle" font-size="8.5" fill="#555">position Δ</text>
+
+  <!-- ============================================================
+       CONTROL PLANE -> HOT PATH (kill/config arrows)
+       ============================================================ -->
+  <path d="M 1560 178 L 1560 230 L 1165 230 L 1165 260" stroke="#b71c1c" stroke-width="2" fill="none" stroke-dasharray="6 4" marker-end="url(#arrow-red)"/>
+  <text x="1320" y="224" font-size="10" font-weight="700" fill="#b71c1c">fail-closed gate</text>
+
+  <path d="M 1560 178 L 1560 210 L 525 210 L 525 260" stroke="#b71c1c" stroke-width="1.6" fill="none" stroke-dasharray="6 4" marker-end="url(#arrow-red)"/>
+  <text x="1000" y="204" font-size="10" font-weight="700" fill="#b71c1c">freeze</text>
+
+  <path d="M 890 178 L 890 240 L 525 240 L 525 260" stroke="#1a237e" stroke-width="1.4" fill="none" stroke-dasharray="3 3" marker-end="url(#arrow)"/>
+  <text x="700" y="234" font-size="9" fill="#1a237e">params</text>
+
+  <path d="M 890 178 L 890 250 L 845 250 L 845 260" stroke="#1a237e" stroke-width="1.4" fill="none" stroke-dasharray="3 3" marker-end="url(#arrow)"/>
+  <text x="900" y="244" font-size="9" fill="#1a237e">limits + covariance</text>
+
+  <!-- ============================================================
+       JOURNAL / OBSERVABILITY LANE
+       ============================================================ -->
+  <g filter="url(#shadow)">
+    <rect x="80" y="880" width="380" height="100" rx="6" fill="#fff" stroke="#33691e" stroke-width="1.5"/>
+    <text x="270" y="904" text-anchor="middle" font-size="13" font-weight="700" fill="#33691e">Aeron / Chronicle Journal</text>
+    <text x="270" y="922" text-anchor="middle" font-size="10" fill="#37474f">single-writer mmap'd · sub-µs append</text>
+    <text x="270" y="938" text-anchor="middle" font-size="10" fill="#37474f">replay = bit-exact source of truth</text>
+    <text x="270" y="960" text-anchor="middle" font-size="9.5" font-style="italic" fill="#1b5e20">"never trade without journal write"</text>
+
+    <rect x="500" y="880" width="380" height="100" rx="6" fill="#fff" stroke="#33691e" stroke-width="1.5"/>
+    <text x="690" y="904" text-anchor="middle" font-size="13" font-weight="700" fill="#33691e">PTP / IEEE-1588 Clock</text>
+    <text x="690" y="922" text-anchor="middle" font-size="10" fill="#37474f">GPS-disciplined oscillator</text>
+    <text x="690" y="938" text-anchor="middle" font-size="10" fill="#37474f">NIC hardware timestamps @ wire</text>
+    <text x="690" y="960" text-anchor="middle" font-size="9.5" font-style="italic" fill="#b71c1c">drift &gt; 1 µs → strategies disabled</text>
+
+    <rect x="920" y="880" width="380" height="100" rx="6" fill="#fff" stroke="#33691e" stroke-width="1.5"/>
+    <text x="1110" y="904" text-anchor="middle" font-size="13" font-weight="700" fill="#33691e">Metrics: Prometheus + ClickHouse</text>
+    <text x="1110" y="922" text-anchor="middle" font-size="10" fill="#37474f">per-hop p50 / p99 / p999 histograms</text>
+    <text x="1110" y="938" text-anchor="middle" font-size="10" fill="#37474f">latency budget enforced in CI</text>
+    <text x="1110" y="960" text-anchor="middle" font-size="9.5" font-style="italic" fill="#1b5e20">regression &gt; 10% on any hop = build fail</text>
+
+    <rect x="1340" y="880" width="380" height="100" rx="6" fill="#fff" stroke="#33691e" stroke-width="1.5"/>
+    <text x="1530" y="904" text-anchor="middle" font-size="13" font-weight="700" fill="#33691e">3 Independent Eyes on Positions</text>
+    <text x="1530" y="922" text-anchor="middle" font-size="10" fill="#37474f">internal book · drop-copy · DTCC T+1</text>
+    <text x="1530" y="938" text-anchor="middle" font-size="10" fill="#37474f">any disagreement → halt + manual reconcile</text>
+    <text x="1530" y="960" text-anchor="middle" font-size="9.5" font-style="italic" fill="#b71c1c">firm-survival principle</text>
+  </g>
+
+  <line x1="205" y1="800" x2="205" y2="880" stroke="#33691e" stroke-width="1" stroke-dasharray="3 3" marker-end="url(#arrow-dash)"/>
+  <line x1="525" y1="800" x2="525" y2="880" stroke="#33691e" stroke-width="1" stroke-dasharray="3 3" marker-end="url(#arrow-dash)"/>
+  <line x1="845" y1="800" x2="845" y2="880" stroke="#33691e" stroke-width="1" stroke-dasharray="3 3" marker-end="url(#arrow-dash)"/>
+  <line x1="1165" y1="800" x2="1165" y2="880" stroke="#33691e" stroke-width="1" stroke-dasharray="3 3" marker-end="url(#arrow-dash)"/>
+  <line x1="1520" y1="800" x2="1520" y2="880" stroke="#33691e" stroke-width="1" stroke-dasharray="3 3" marker-end="url(#arrow-dash)"/>
+
+  <!-- ============================================================
+       v2 ① REPLAY / PARITY / SHADOW LANE
+       ============================================================ -->
+  <g filter="url(#shadow)">
+    <!-- Box A: Replay Harness -->
+    <rect x="80" y="1058" width="380" height="130" rx="6" fill="#fff" stroke="#4a148c" stroke-width="2"/>
+    <text x="270" y="1082" text-anchor="middle" font-size="13" font-weight="700" fill="#4a148c">Deterministic Replay Harness</text>
+    <text x="90" y="1102" font-size="10" fill="#37474f">• ingest journal → re-run hot-path binary</text>
+    <text x="90" y="1116" font-size="10" fill="#37474f">• zero non-determinism: no gettimeofday,</text>
+    <text x="90" y="1128" font-size="10" fill="#37474f">  no unordered map, no thread sched, pinned FP</text>
+    <text x="90" y="1142" font-size="10" fill="#37474f">• output hash = production hash, bit-exact</text>
+    <text x="90" y="1156" font-size="10" fill="#37474f">• compressed wall-clock (8h trading → ~5 min)</text>
+    <text x="90" y="1176" font-size="9.5" font-style="italic" fill="#1b5e20">backtest IS replay — by construction</text>
+
+    <!-- Box B: Parity CI Gate -->
+    <rect x="500" y="1058" width="380" height="130" rx="6" fill="#fff" stroke="#4a148c" stroke-width="2"/>
+    <text x="690" y="1082" text-anchor="middle" font-size="13" font-weight="700" fill="#4a148c">Parity CI Gate</text>
+    <text x="510" y="1102" font-size="10" fill="#37474f">• every PR replays last 5 trading days</text>
+    <text x="510" y="1116" font-size="10" fill="#37474f">• diff order stream byte-for-byte vs golden</text>
+    <text x="510" y="1130" font-size="10" fill="#37474f">• ANY divergence = build red, auto-bisect</text>
+    <text x="510" y="1144" font-size="10" fill="#37474f">• also enforces latency p99 ≤ baseline + 10%</text>
+    <text x="510" y="1158" font-size="10" fill="#37474f">• signed deploy artifacts, hash-pinned models</text>
+    <text x="510" y="1178" font-size="9.5" font-style="italic" fill="#b71c1c">no green CI → no deploy. no exceptions.</text>
+
+    <!-- Box C: Shadow-Trade -->
+    <rect x="920" y="1058" width="380" height="130" rx="6" fill="#fff" stroke="#4a148c" stroke-width="2"/>
+    <text x="1110" y="1082" text-anchor="middle" font-size="13" font-weight="700" fill="#4a148c">Shadow-Trade (parallel-live)</text>
+    <text x="930" y="1102" font-size="10" fill="#37474f">• candidate binary consumes live feed</text>
+    <text x="930" y="1116" font-size="10" fill="#37474f">• emits "would-have-sent" stream to journal</text>
+    <text x="930" y="1130" font-size="10" fill="#37474f">• compared vs prod in real time</text>
+    <text x="930" y="1144" font-size="10" fill="#37474f">• promote only when KS-test PnL matches</text>
+    <text x="930" y="1158" font-size="10" fill="#37474f">  research backtest within tolerance</text>
+    <text x="930" y="1178" font-size="9.5" font-style="italic" fill="#1b5e20">canary across 1 trading session min</text>
+
+    <!-- Box D: Counterfactual + research bridge -->
+    <rect x="1340" y="1058" width="380" height="130" rx="6" fill="#fff" stroke="#4a148c" stroke-width="2"/>
+    <text x="1530" y="1082" text-anchor="middle" font-size="13" font-weight="700" fill="#4a148c">Research ↔ Prod Bridge</text>
+    <text x="1350" y="1102" font-size="10" fill="#37474f">• same compiled binary used in:</text>
+    <text x="1350" y="1116" font-size="10" fill="#37474f">  prod, replay, shadow, backtest, research</text>
+    <text x="1350" y="1130" font-size="10" fill="#37474f">• research notebook → linkable to journal</text>
+    <text x="1350" y="1144" font-size="10" fill="#37474f">  span → reproduces same prod tick path</text>
+    <text x="1350" y="1158" font-size="10" fill="#37474f">• model artifact hash pinned end-to-end</text>
+    <text x="1350" y="1178" font-size="9.5" font-style="italic" fill="#1b5e20">"if you can't replay it, you can't trade it"</text>
+  </g>
+
+  <!-- Journal feeds the Replay plane -->
+  <path d="M 270 980 L 270 1058" stroke="#4a148c" stroke-width="1.6" fill="none" stroke-dasharray="4 3" marker-end="url(#arrow-purple)"/>
+  <text x="290" y="1020" font-size="9" font-weight="700" fill="#4a148c">journal feed</text>
+
+  <!-- Shadow lane reads live feed (back-arrow from data feed box at top) -->
+  <path d="M 205 800 L 205 836 L 30 836 L 30 1110 L 80 1110" stroke="#4a148c" stroke-width="1.4" fill="none" stroke-dasharray="4 3" marker-end="url(#arrow-purple)"/>
+  <text x="50" y="980" font-size="9" font-weight="700" fill="#4a148c" transform="rotate(-90 50 980)">live feed tap</text>
+
+  <!-- Parity CI -> Config (gates deploys) -->
+  <path d="M 690 1058 L 690 1014" stroke="#4a148c" stroke-width="1.2" fill="none" stroke-dasharray="4 3"/>
+  <path d="M 690 1014 L 890 1014 L 890 180" stroke="#4a148c" stroke-width="1.2" fill="none" stroke-dasharray="4 3" marker-end="url(#arrow-purple)"/>
+  <text x="900" y="1010" font-size="9" font-weight="700" fill="#4a148c">v2 ① gates every config push</text>
+
+  <!-- ============================================================
+       LATENCY BUDGET SUMMARY (footer)
+       ============================================================ -->
+  <rect x="40" y="1220" width="1720" height="140" rx="8" fill="#0d1b2a"/>
+  <text x="60" y="1246" font-size="14" font-weight="700" fill="#ffd54f" letter-spacing="1">
+    LATENCY BUDGET v2 — software path, tick-in → order-out
+  </text>
+  <text x="60" y="1272" font-size="11" fill="#eceff1">
+    Data Feed: 2.6 µs (p99 7.0)  ·  Signal: 4.0 µs (p99 11)  ·  Risk v2 (incl. Factor+Stress+LiqAdj): <tspan fill="#ffd54f" font-weight="700">3.5 µs (p99 9)</tspan>  ·  Execution: 3.1 µs (p99 8)  ·  NIC TX: &lt;1 µs
+  </text>
+  <text x="60" y="1294" font-size="11" fill="#eceff1">
+    v2 sidecars (off hot path):  Toxicity Sidecar 5 µs (asynchronous, shm-published)  ·  Replay/Parity 0 µs (offline)  ·  Shadow-Trade 0 µs (parallel)
+  </text>
+  <text x="60" y="1318" font-size="13" font-weight="700" fill="#ffd54f">
+    TOTAL v2: ~12 µs median  /  ~28 µs p99  /  ~75 µs p999    <tspan font-weight="400" fill="#eceff1" font-size="10.5" font-style="italic">(+3 µs vs v1, buys portfolio risk + adversarial defense + parity)</tspan>
+  </text>
+  <text x="60" y="1342" font-size="10.5" font-style="italic" fill="#b0bec5">
+    Tradeoff defended: 3 µs of risk-engine compute is a rounding error vs the loss avoided in one correlated drawdown event (cf. Aug 2024 yen unwind, Mar 2020 COVID gap)
+  </text>
+
+  <!-- ============================================================
+       LEGEND
+       ============================================================ -->
+  <g transform="translate(1460, 1232)">
+    <text x="0" y="0" font-size="10" font-weight="700" fill="#ffd54f">LEGEND</text>
+    <line x1="0" y1="14" x2="30" y2="14" stroke="#1a237e" stroke-width="2.4" marker-end="url(#arrow)"/>
+    <text x="36" y="18" font-size="9.5" fill="#eceff1">hot-path order flow</text>
+    <line x1="0" y1="30" x2="30" y2="30" stroke="#b71c1c" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#arrow-red)"/>
+    <text x="36" y="34" font-size="9.5" fill="#eceff1">kill / fail-closed</text>
+    <line x1="0" y1="46" x2="30" y2="46" stroke="#4a148c" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#arrow-purple)"/>
+    <text x="36" y="50" font-size="9.5" fill="#eceff1">v2 upgrade flow</text>
+    <line x1="170" y1="14" x2="200" y2="14" stroke="#555" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arrow-gray)"/>
+    <text x="206" y="18" font-size="9.5" fill="#eceff1">return / fills</text>
+    <line x1="170" y1="30" x2="200" y2="30" stroke="#33691e" stroke-width="1" stroke-dasharray="3 3" marker-end="url(#arrow-dash)"/>
+    <text x="206" y="34" font-size="9.5" fill="#eceff1">journal tap</text>
+    <rect x="170" y="42" width="12" height="10" fill="#ffd54f" stroke="#4a148c"/>
+    <text x="188" y="50" font-size="9.5" fill="#eceff1">v2 NEW component</text>
+  </g>
+
+</svg>

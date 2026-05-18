@@ -1,0 +1,29 @@
+hop_id,stage,component,operation,version,on_hot_path,median_us,p99_us,p999_us,implementation,notes
+1,DataFeed,FiberIngress,Exchange match -> colo rack via dark fiber,v1,yes,0.30,0.50,1.20,Single-mode fiber same-cage cross-connect,Lower bound set by speed of light + SerDes
+2,DataFeed,NIC,Kernel-bypass receive + HW timestamp,v1,yes,0.50,1.00,3.00,Solarflare X2 + OpenOnload,Bypasses kernel socket stack; HW timestamp at wire
+3,DataFeed,FeedHandler,ITCH/Pillar/PITCH parse,v1,yes,0.80,2.00,5.00,C++ template-specialized per-venue parser,Branch-free where possible; no malloc on hot path
+4,DataFeed,Sequencer,Gap detect + A/B line arbitration,v1,yes,0.40,1.20,4.00,Lock-free seq buffer,Drops dup from B-line when A intact
+5,DataFeed,BookBuilder,L2/L3 order book delta apply,v1,yes,0.30,0.80,2.50,Intrusive RB-tree or flat array per price level,Hot levels in L1 cache
+6,SignalEngine,FeatureCache,Compute OFI / QI / micro-price / VPIN,v1,yes,2.50,6.00,15.00,SIMD (AVX-512) rolling-window state,Incremental; full recompute only on cold start
+7,SignalEngine,Alpha,Linear weights + cached GBDT leaf,v1,yes,1.00,3.00,8.00,Per-symbol weight vector; tree leaves precomputed,GBDT evaluated as table lookup
+8,SignalEngine,Combiner,Aggregate alphas -> target Delta + urgency,v1,yes,0.50,2.00,5.00,Weighted sum + Kelly-capped sizing,Output (symbol qty urgency)
+9,RiskEngine,PreTrade_15c3-5,Fat-finger / max notional / position / locate / STP,v1,yes,0.60,1.50,4.00,Array lookups; no syscalls,Mandatory per SEC Rule 15c3-5; fail-CLOSED
+10,RiskEngine,FactorVaR,Marginal VaR vs 20x20 EWMA covariance,v2-②,yes,1.20,3.00,8.00,L1-cached cov matrix; matrix-vector op; SIMD,UPGRADE: portfolio-aware risk; reject if breach
+11,RiskEngine,StressOverlay,Lookup precomputed stress-scenario PnL,v2-②,yes,0.50,1.20,3.00,Per-symbol lookup table (2008/2010/2020/2024),UPGRADE: forward-looking regime defense
+12,RiskEngine,LiquidityAdjSizing,Limit scaled by ADV x quoted depth,v2-②,yes,0.30,0.80,2.00,Cached ADV; live depth from book builder,UPGRADE: prevents unwindable positions
+13,RiskEngine,InFlight,Gross/net exposure + intraday PnL drawdown,v1,yes,0.40,1.00,3.00,Single-writer position book,Updated from ACK reconciler
+14,Execution,Scheduler,Parent -> child slicing (TWAP/VWAP/POV/IS),v1,yes,0.80,2.50,7.00,Cached schedule table; reevaluated on fill,Urgency from signal modulates participation
+15,Execution,ToxicityAwareSOR,Venue selection + regime-byte read,v2-③,yes,0.80,2.50,7.00,Decision tree + 1-byte shm read,UPGRADE: routes to IEX D-Limit on toxic regime
+16,Execution,Encoder,Serialize OUCH 4.2 / BOE / FIX 4.4,v1,yes,1.00,2.00,5.00,Zero-copy bytebuffer; pre-allocated msg pool,Binary preferred; FIX only for fallback venues
+17,Execution,AckReconciler,cl_ord_id <-> exch_ord_id pairing,v1,yes,0.30,0.80,2.00,Hash map keyed on monotonic id,Refuses duplicate id (P0 condition)
+18,Execution,CounterfactualLogger,Log would-have-quoted hypothetical fill,v2-③,no,0.00,0.00,0.00,Async write to journal sidecar,UPGRADE: measures toxicity-filter edge in bps
+19,Execution,NIC_TX,NIC egress + fiber to exchange,v1,yes,0.50,1.00,2.50,Same Solarflare card; busy-poll TX,Mirrors hop 2 in reverse
+20,Venue,Match,Exchange matching engine,external,no,50,200,1000,NASDAQ INET / NYSE Pillar / CBOE Bats,Not in our budget; external to firm
+21,Sidecar,ToxicitySidecar,VPIN + Hawkes burst + OFI-decay,v2-③,no,5.00,12.00,30.00,Isolated core; writes 1 byte to shm,UPGRADE: hot path reads 1 byte; sidecar bears cost
+22,Plane,ReplayHarness,Deterministic replay from journal,v2-①,no,0,0,0,Offline / post-trade,UPGRADE: bit-exact reproduction
+23,Plane,ParityCIGate,Replay last 5 days + diff order stream,v2-①,no,0,0,0,CI pipeline; minutes to hours,UPGRADE: every PR gated; latency p99 +10% fails build
+24,Plane,ShadowTrade,Parallel-live candidate binary,v2-①,no,0,0,0,Separate process group on live feed,UPGRADE: promote only after PnL KS-test match
+25,Plane,ResearchProdBridge,Same binary in prod / replay / backtest,v2-①,no,0,0,0,Build-time guarantee,UPGRADE: backtest IS replay by construction
+SUM_v1,Total,WireToWire_v1,Original tick-to-trade,v1,yes,9.20,22.00,66.20,C++ on isolcpus + nohz_full + pinned IRQ,baseline
+SUM_v2,Total,WireToWire_v2,Tick-to-trade with v2 ② upgrades inline,v2,yes,12.00,28.00,75.00,Adds Factor VaR + Stress + Liquidity-Adj Sizing,+3 us vs v1 buys portfolio risk + adversarial defense + parity
+ALT,FPGA,FPGAPath,Top-of-book maker bump-on-wire,alt,yes,1.50,3.00,8.00,Xilinx Alveo RTL,Used only for simplest strategies (quote-replace)
